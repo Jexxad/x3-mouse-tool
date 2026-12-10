@@ -14,6 +14,7 @@ public sealed class Macro
     public int Mode { get; set; }    // 0 = play N times, 1 = until any key, 2 = while held
     public int Loops { get; set; } = 1;
     public List<MacroEvent> Events { get; set; } = [];
+    public Macro Clone() => JsonSerializer.Deserialize<Macro>(JsonSerializer.Serialize(this))!;
 }
 
 public sealed class ButtonSlot
@@ -22,6 +23,7 @@ public sealed class ButtonSlot
     public byte Modifiers { get; set; } // shortcut: bit0 Ctrl, bit1 Shift, bit2 Alt, bit3 Win
     public byte Key { get; set; }       // shortcut: HID usage
     public Macro Macro { get; set; } = new();
+    public string? MacroName { get; set; } // library macro this slot was assigned from
 }
 
 public sealed class Settings
@@ -42,11 +44,30 @@ public sealed class Settings
     public Settings Clone() => JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(this))!;
 }
 
-// Last-applied state: settings plus the exact bytes the mouse accepted per section.
+public sealed class Profile
+{
+    public string Name { get; set; } = "Default";
+    public Settings Settings { get; set; } = new();
+    public bool Valid => Settings is { Dpi.Length: 6, Buttons.Length: 18 } && !string.IsNullOrWhiteSpace(Name);
+}
+
+public sealed class NamedMacro
+{
+    public string Name { get; set; } = "";
+    public Macro Macro { get; set; } = new();
+}
+
+// Settings = last state the mouse accepted, Sent = the exact bytes per section.
+// Profiles and Macros are local libraries; the mouse holds only one config.
 public sealed class Store
 {
     public Settings Settings { get; set; } = new();
     public Dictionary<string, byte[]> Sent { get; set; } = [];
+    public List<Profile> Profiles { get; set; } = [];
+    public int ActiveProfile { get; set; }
+    public List<NamedMacro> Macros { get; set; } = [];
+
+    public Profile Current => Profiles[ActiveProfile];
 
     static readonly string Path = System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "X3Tool", "settings.json");
@@ -56,10 +77,27 @@ public sealed class Store
         try
         {
             var s = JsonSerializer.Deserialize<Store>(File.ReadAllText(Path));
-            if (s is { Settings.Dpi.Length: 6, Settings.Buttons.Length: 18 }) return s;
+            if (s is { Settings.Dpi.Length: 6, Settings.Buttons.Length: 18 }) return s.Fix();
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
-        return new();
+        return new Store().Fix();
+    }
+
+    Store Fix()
+    {
+        Profiles = (Profiles ?? []).Where(p => p?.Valid == true).ToList();
+        Macros = (Macros ?? []).Where(m => m is { Macro: not null } && !string.IsNullOrWhiteSpace(m.Name)).ToList();
+        if (Profiles.Count == 0) Profiles.Add(new Profile { Name = "Default", Settings = Settings.Clone() }); // older settings.json
+        ActiveProfile = Math.Clamp(ActiveProfile, 0, Profiles.Count - 1);
+        return this;
+    }
+
+    public static string Unique(string name, IEnumerable<string> taken)
+    {
+        name = name.Trim();
+        var set = taken.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (!set.Contains(name)) return name;
+        for (int i = 2; ; i++) if (!set.Contains($"{name} ({i})")) return $"{name} ({i})";
     }
 
     public void Save()

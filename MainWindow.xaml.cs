@@ -1,5 +1,6 @@
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
@@ -25,7 +26,7 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        s = store.Settings.Clone();
+        s = store.Current.Settings; // edits go straight into the selected profile
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
         AppWindow.TitleBar.PreferredHeightOption = Microsoft.UI.Windowing.TitleBarHeightOption.Tall;
@@ -38,7 +39,7 @@ public sealed partial class MainWindow : Window
             btnAction[i] = new ComboBox { MinWidth = 200, VerticalAlignment = VerticalAlignment.Center };
             foreach (var a in Protocol.Actions) btnAction[i].Items.Add(a.Name);
             btnEdit[i] = new Button { Content = new FontIcon { Glyph = "", FontSize = 14 }, VerticalAlignment = VerticalAlignment.Center };
-            ToolTipService.SetToolTip(btnEdit[i], "Edit");
+            ToolTipService.SetToolTip(btnEdit[i], "Edit"); AutomationProperties.SetName(btnEdit[i], $"Edit button {i + 1}");
             btnAction[i].SelectionChanged += (_, _) => OnActionPicked(ui);
             btnEdit[i].Click += async (_, _) => await EditButtonDetail(ui);
             var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
@@ -72,7 +73,7 @@ public sealed partial class MainWindow : Window
         DeepSleep.ValueChanged += NumberChanged;
         LightOff.ValueChanged += (_, _) => Changed();
         Apply.Click += async (_, _) => await ApplyAsync();
-        Revert.Click += (_, _) => { s = store.Settings.Clone(); resetPending = false; LoadUi(); };
+        Revert.Click += (_, _) => { store.Current.Settings = s = store.Settings.Clone(); resetPending = false; LoadUi(); }; // back to what the mouse has
         FactoryReset.Click += async (_, _) =>
         {
             var d = new ContentDialog
@@ -82,7 +83,7 @@ public sealed partial class MainWindow : Window
                 PrimaryButtonText = "Reset", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close,
             };
             if (await d.ShowAsync() != ContentDialogResult.Primary) return;
-            s = new Settings(); resetPending = true; LoadUi();
+            store.Current.Settings = s = new Settings(); resetPending = true; LoadUi();
         };
         MouseCpl.Click += (_, _) => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:mousetouchpad") { UseShellExecute = true });
 
@@ -91,7 +92,8 @@ public sealed partial class MainWindow : Window
         rescan.Interval = TimeSpan.FromSeconds(2);
         rescan.Tick += (_, _) => { if (dev is null && !busy) Connect(); };
         rescan.Start();
-        Closed += (_, _) => { rescan.Stop(); dev?.Dispose(); };
+        Closed += (_, _) => { rescan.Stop(); dev?.Dispose(); store.Save(); };
+        InitProfilesAndMacros();
 
         LoadUi();
         Connect();
@@ -159,7 +161,7 @@ public sealed partial class MainWindow : Window
             btnDesc[i].Text = ButtonNames[i] + b.Action switch
             {
                 Protocol.ActShortcut => b.Key == 0 ? " · no key set" : $" · {Protocol.ModifierText(b.Modifiers)}{Protocol.CodeName(b.Key)}",
-                Protocol.ActMacro => $" · macro, {b.Macro.Events.Count} events",
+                Protocol.ActMacro => b.MacroName is { } mn ? $" · macro “{mn}”" : $" · macro, {b.Macro.Events.Count} events",
                 _ => "",
             };
         }
@@ -190,10 +192,154 @@ public sealed partial class MainWindow : Window
         }
         else if (b.Action == Protocol.ActMacro)
         {
-            var d = new MacroDialog(b.Macro) { XamlRoot = Content.XamlRoot };
-            if (await d.ShowAsync() == ContentDialogResult.Primary) b.Macro = d.Result;
+            var pick = new MacroPickDialog(store.Macros.Select(m => m.Name).ToList(), b.MacroName) { XamlRoot = Content.XamlRoot };
+            var r = await pick.ShowAsync();
+            var nm = r == ContentDialogResult.Primary ? store.Macros[pick.Picked]
+                : r == ContentDialogResult.Secondary ? await CreateMacro() : null;
+            if (nm is not null) { b.MacroName = nm.Name; b.Macro = nm.Macro.Clone(); store.Save(); }
         }
         Changed();
+    }
+
+    // ---------- profiles ----------
+
+    void InitProfilesAndMacros()
+    {
+        RefillProfiles();
+        RefillMacros();
+        ProfileBox.SelectionChanged += (_, _) =>
+        {
+            if (loading || ProfileBox.SelectedIndex < 0 || ProfileBox.SelectedIndex == store.ActiveProfile) return;
+            store.ActiveProfile = ProfileBox.SelectedIndex;
+            s = store.Current.Settings; resetPending = false;
+            store.Save(); LoadUi();
+        };
+        NewProfile.Click += async (_, _) =>
+        {
+            if (await Ask.Name(Content.XamlRoot, "New profile", $"Profile {store.Profiles.Count + 1}") is not { } name) return;
+            store.Profiles.Add(new Profile { Name = Store.Unique(name, store.Profiles.Select(p => p.Name)), Settings = s.Clone() });
+            SelectProfile(store.Profiles.Count - 1);
+        };
+        RenameProfile.Click += async (_, _) =>
+        {
+            if (await Ask.Name(Content.XamlRoot, "Rename profile", store.Current.Name) is not { } name) return;
+            store.Current.Name = Store.Unique(name, store.Profiles.Where(p => p != store.Current).Select(p => p.Name));
+            SelectProfile(store.ActiveProfile);
+        };
+        DeleteProfile.Click += async (_, _) =>
+        {
+            if (!await Ask.Confirm(Content.XamlRoot, $"Delete \"{store.Current.Name}\"?", "The profile is removed from this PC. The mouse keeps its current settings.", "Delete")) return;
+            store.Profiles.RemoveAt(store.ActiveProfile);
+            if (store.Profiles.Count == 0) store.Profiles.Add(new Profile { Settings = store.Settings.Clone() });
+            SelectProfile(Math.Min(store.ActiveProfile, store.Profiles.Count - 1));
+        };
+        ExportProfile.Click += async (_, _) =>
+        {
+            var picker = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = store.Current.Name };
+            picker.FileTypeChoices.Add("X3 profile", [".json"]);
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+            if (await picker.PickSaveFileAsync() is not { } file) return;
+            await File.WriteAllTextAsync(file.Path, System.Text.Json.JsonSerializer.Serialize(store.Current, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+            ShowInfo(InfoBarSeverity.Success, $"Exported \"{store.Current.Name}\"", "");
+        };
+        ImportProfile.Click += async (_, _) =>
+        {
+            var picker = new Windows.Storage.Pickers.FileOpenPicker();
+            picker.FileTypeFilter.Add(".json");
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+            if (await picker.PickSingleFileAsync() is not { } file) return;
+            Profile? p = null;
+            try { p = System.Text.Json.JsonSerializer.Deserialize<Profile>(await File.ReadAllTextAsync(file.Path)); }
+            catch (Exception e) when (e is System.Text.Json.JsonException or IOException or UnauthorizedAccessException) { }
+            if (p is not { Valid: true }) { ShowInfo(InfoBarSeverity.Error, "Not an X3 profile", file.Name); return; }
+            p.Name = Store.Unique(p.Name, store.Profiles.Select(x => x.Name));
+            store.Profiles.Add(p);
+            SelectProfile(store.Profiles.Count - 1);
+        };
+        NewMacro.Click += async (_, _) => await CreateMacro();
+    }
+
+    void SelectProfile(int i)
+    {
+        store.ActiveProfile = i;
+        s = store.Current.Settings; resetPending = false;
+        store.Save();
+        RefillProfiles();
+        LoadUi();
+    }
+
+    void RefillProfiles()
+    {
+        loading = true;
+        ProfileBox.Items.Clear();
+        foreach (var p in store.Profiles) ProfileBox.Items.Add(p.Name);
+        ProfileBox.SelectedIndex = store.ActiveProfile;
+        DeleteProfile.IsEnabled = store.Profiles.Count > 1;
+        loading = false;
+    }
+
+    // ---------- macro library ----------
+
+    async Task<NamedMacro?> CreateMacro()
+    {
+        var d = new MacroDialog(new Macro(), $"Macro {store.Macros.Count + 1}") { XamlRoot = Content.XamlRoot, Title = "New macro" };
+        if (await d.ShowAsync() != ContentDialogResult.Primary) return null;
+        var nm = new NamedMacro { Name = Store.Unique(d.MacroName!, store.Macros.Select(m => m.Name)), Macro = d.Result };
+        store.Macros.Add(nm);
+        store.Save();
+        RefillMacros();
+        return nm;
+    }
+
+    // Every button in every profile assigned from this macro, by name.
+    IEnumerable<ButtonSlot> Users(string name) =>
+        store.Profiles.SelectMany(p => p.Settings.Buttons).Where(b => b.MacroName == name);
+
+    async Task EditMacro(NamedMacro nm)
+    {
+        var d = new MacroDialog(nm.Macro, nm.Name) { XamlRoot = Content.XamlRoot };
+        if (await d.ShowAsync() != ContentDialogResult.Primary) return;
+        string name = Store.Unique(d.MacroName!, store.Macros.Where(m => m != nm).Select(m => m.Name));
+        foreach (var b in Users(nm.Name).ToList()) { b.MacroName = name; b.Macro = d.Result.Clone(); }
+        nm.Name = name; nm.Macro = d.Result;
+        store.Save();
+        RefillMacros();
+        Changed();
+    }
+
+    async Task DeleteMacro(NamedMacro nm)
+    {
+        if (!await Ask.Confirm(Content.XamlRoot, $"Delete \"{nm.Name}\"?", "Buttons using it keep their current copy until you assign something else.", "Delete")) return;
+        foreach (var b in Users(nm.Name)) b.MacroName = null;
+        store.Macros.Remove(nm);
+        store.Save();
+        RefillMacros();
+        Changed();
+    }
+
+    void RefillMacros()
+    {
+        MacrosPanel.Children.Clear();
+        if (store.Macros.Count == 0)
+            MacrosPanel.Children.Add(new TextBlock { Text = "No macros yet. Create one here, then set a button to Macro.", Style = (Style)Application.Current.Resources["CardDesc"] });
+        string[] modes = ["plays the set number of times", "plays until a key is pressed", "plays while held"];
+        foreach (var nm in store.Macros)
+        {
+            var edit = new Button { Content = new FontIcon { Glyph = "\uE70F", FontSize = 14 } };
+            var del = new Button { Content = new FontIcon { Glyph = "\uE74D", FontSize = 14 } };
+            ToolTipService.SetToolTip(edit, "Edit"); ToolTipService.SetToolTip(del, "Delete");
+            AutomationProperties.SetName(edit, $"Edit {nm.Name}"); AutomationProperties.SetName(del, $"Delete {nm.Name}");
+            edit.Click += async (_, _) => await EditMacro(nm);
+            del.Click += async (_, _) => await DeleteMacro(nm);
+            var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+            right.Children.Add(edit); right.Children.Add(del);
+            MacrosPanel.Children.Add(Card(nm.Name, $"{nm.Macro.Events.Count} events · {modes[Math.Clamp(nm.Macro.Mode, 0, 2)]}", right, out _));
+        }
+    }
+
+    void ShowInfo(InfoBarSeverity sev, string title, string message)
+    {
+        Info.Severity = sev; Info.Title = title; Info.Message = message; Info.IsOpen = true;
     }
 
     // ---------- device ----------

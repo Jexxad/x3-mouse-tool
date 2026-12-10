@@ -42,6 +42,28 @@
                     </StackPanel>
                 </Grid>
 
+                <!-- Profiles: saved configs; picking one loads it, Apply sends it -->
+                <Grid Style="{StaticResource Card}" Margin="0,4,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE77B;" FontSize="20" Margin="4,0" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Profile" />
+                        <TextBlock Text="Saved setups on this PC. Pick one, then Apply to send it to the mouse." Style="{StaticResource CardDesc}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                        <ComboBox x:Name="ProfileBox" MinWidth="220" Margin="0,0,4,0" />
+                        <Button x:Name="NewProfile" ToolTipService.ToolTip="New profile (copy of this one)" AutomationProperties.Name="New profile (copy of this one)"><FontIcon Glyph="&#xE710;" FontSize="14" /></Button>
+                        <Button x:Name="RenameProfile" ToolTipService.ToolTip="Rename" AutomationProperties.Name="Rename"><FontIcon Glyph="&#xE8AC;" FontSize="14" /></Button>
+                        <Button x:Name="DeleteProfile" ToolTipService.ToolTip="Delete" AutomationProperties.Name="Delete"><FontIcon Glyph="&#xE74D;" FontSize="14" /></Button>
+                        <Button x:Name="ImportProfile" ToolTipService.ToolTip="Import from file" AutomationProperties.Name="Import from file"><FontIcon Glyph="&#xE8B5;" FontSize="14" /></Button>
+                        <Button x:Name="ExportProfile" ToolTipService.ToolTip="Export to file" AutomationProperties.Name="Export to file"><FontIcon Glyph="&#xEDE1;" FontSize="14" /></Button>
+                    </StackPanel>
+                </Grid>
+
                 <InfoBar x:Name="Info" Margin="0,8,0,0" />
 
                 <!-- Two columns when the window is wide, one when narrow (see Columns_SizeChanged) -->
@@ -131,6 +153,15 @@
                                    SpinButtonPlacementMode="Inline" MinWidth="140" VerticalAlignment="Center" />
                     </Grid>
                 </StackPanel>
+
+                <TextBlock Text="Macros" Style="{StaticResource Section}" />
+                <StackPanel x:Name="MacrosPanel" Spacing="4" />
+                <Button x:Name="NewMacro" Margin="0,8,0,0" AutomationProperties.Name="New macro">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE710;" FontSize="14" />
+                        <TextBlock Text="New macro" />
+                    </StackPanel>
+                </Button>
 
                 <TextBlock Text="Related" Style="{StaticResource Section}" />
                 <StackPanel Orientation="Horizontal" Spacing="8">

@@ -51,6 +51,7 @@ sealed class ShortcutDialog : ContentDialog
 sealed class MacroDialog : ContentDialog
 {
     public Macro Result { get; }
+    public string? MacroName { get; private set; }
     readonly ListView list = new() { SelectionMode = ListViewSelectionMode.Extended, Height = 260 };
     readonly NumberBox delay = new() { Minimum = 1, Maximum = 60000, Value = 50, SmallChange = 10, Header = "Delay (ms)",
         SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, MinWidth = 120 };
@@ -58,9 +59,10 @@ sealed class MacroDialog : ContentDialog
     readonly TextBlock count = new() { VerticalAlignment = VerticalAlignment.Center };
     readonly System.Diagnostics.Stopwatch clock = new();
 
-    public MacroDialog(Macro m)
+    public MacroDialog(Macro m, string? name = null)
     {
-        Title = "Macro";
+        Title = name is null ? "Macro" : "Edit macro";
+        var nameBox = new TextBox { Header = "Name", Text = name ?? "" };
         PrimaryButtonText = "Save"; CloseButtonText = "Cancel"; DefaultButton = ContentDialogButton.Primary;
         Resources["ContentDialogMaxWidth"] = 640.0;
         Result = new Macro { Mode = m.Mode, Loops = m.Loops, Events = m.Events.Select(e => new MacroEvent { Code = e.Code, Up = e.Up, DelayMs = e.DelayMs }).ToList() };
@@ -79,6 +81,7 @@ sealed class MacroDialog : ContentDialog
         var del = new Button { Content = "Delete", VerticalAlignment = VerticalAlignment.Bottom };
         var clear = new Button { Content = "Clear", VerticalAlignment = VerticalAlignment.Bottom };
 
+        PrimaryButtonClick += (_, _) => MacroName = string.IsNullOrWhiteSpace(nameBox.Text) ? name : nameBox.Text.Trim();
         PrimaryButtonClick += (_, _) => { Result.Mode = mode.SelectedIndex; Result.Loops = double.IsNaN(loops.Value) ? 1 : (int)loops.Value; };
         record.Checked += (_, _) => { record.Content = "Stop"; clock.Restart(); };
         record.Unchecked += (_, _) => record.Content = "Record keys";
@@ -102,6 +105,7 @@ sealed class MacroDialog : ContentDialog
         var edit = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         edit.Children.Add(delay); edit.Children.Add(setDelay); edit.Children.Add(del); edit.Children.Add(clear);
         var root = new StackPanel { Spacing = 12, MinWidth = 520 };
+        if (name is not null) root.Children.Add(nameBox);
         root.Children.Add(top); root.Children.Add(tools); root.Children.Add(list); root.Children.Add(edit); root.Children.Add(count);
         Content = root;
         Refill();
@@ -147,5 +151,44 @@ sealed class MacroDialog : ContentDialog
         if (list.Items.Count > 0) list.ScrollIntoView(list.Items[^1]);
         count.Text = $"{Result.Events.Count} of {Protocol.MaxMacroEvents} events";
         count.Style = (Style)Application.Current.Resources["CardDesc"];
+    }
+}
+
+// Pick a library macro for a button; Secondary = create a new one.
+sealed class MacroPickDialog : ContentDialog
+{
+    readonly ComboBox box = new() { HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = "No macros yet" };
+    public int Picked => box.SelectedIndex;
+
+    public MacroPickDialog(IList<string> names, string? current)
+    {
+        Title = "Assign macro";
+        PrimaryButtonText = "Assign"; SecondaryButtonText = "New macro…"; CloseButtonText = "Cancel";
+        DefaultButton = ContentDialogButton.Primary;
+        foreach (var n in names) box.Items.Add(n);
+        box.SelectedIndex = current is null ? (names.Count > 0 ? 0 : -1) : names.IndexOf(current);
+        IsPrimaryButtonEnabled = box.SelectedIndex >= 0;
+        box.SelectionChanged += (_, _) => IsPrimaryButtonEnabled = box.SelectedIndex >= 0;
+        var root = new StackPanel { Spacing = 8, MinWidth = 360 };
+        root.Children.Add(box);
+        root.Children.Add(new TextBlock { Text = "Macros are managed in the Macros section.", Style = (Style)Application.Current.Resources["CardDesc"] });
+        Content = root;
+    }
+}
+
+static class Ask
+{
+    public static async Task<string?> Name(XamlRoot root, string title, string initial)
+    {
+        var box = new TextBox { Text = initial, MinWidth = 320 };
+        box.Loaded += (_, _) => { box.Focus(FocusState.Programmatic); box.SelectAll(); };
+        var d = new ContentDialog { XamlRoot = root, Title = title, Content = box, PrimaryButtonText = "Save", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary };
+        return await d.ShowAsync() == ContentDialogResult.Primary && !string.IsNullOrWhiteSpace(box.Text) ? box.Text.Trim() : null;
+    }
+
+    public static async Task<bool> Confirm(XamlRoot root, string title, string text, string action)
+    {
+        var d = new ContentDialog { XamlRoot = root, Title = title, Content = text, PrimaryButtonText = action, CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close };
+        return await d.ShowAsync() == ContentDialogResult.Primary;
     }
 }

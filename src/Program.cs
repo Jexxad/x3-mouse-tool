@@ -93,6 +93,7 @@ static class SelfTest
         True("macro chunks", ch.Length == 3 && ch.All(c => c.Length == 64 && c[0] == 9) && ch[2][1] == 0x0C && ch[0][1] == 0x40 && ch[1][3] == 1);
         True("chunk payload", ch[0][4] == mp[3] && ch[0][63] == mp[62] && ch[1][4] == mp[63]);
 
+        True("unique names", Store.Unique("A", ["a", "A (2)"]) == "A (3)" && Store.Unique(" B ", ["A"]) == "B");
         Console.WriteLine(fails == 0 ? "all passed" : $"{fails} failed");
         return fails == 0 ? 0 : 1;
     }
