@@ -30,7 +30,7 @@ public sealed partial class MainWindow : Window
         SetTitleBar(AppTitleBar);
         AppWindow.TitleBar.PreferredHeightOption = Microsoft.UI.Windowing.TitleBarHeightOption.Tall;
         double scale = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96.0;
-        AppWindow.Resize(new Windows.Graphics.SizeInt32((int)(820 * scale), (int)(940 * scale)));
+        AppWindow.Resize(new Windows.Graphics.SizeInt32((int)(1180 * scale), (int)(900 * scale)));
 
         for (int i = 0; i < 5; i++)
         {
@@ -95,6 +95,15 @@ public sealed partial class MainWindow : Window
 
         LoadUi();
         Connect();
+    }
+
+    void Columns_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        bool wide = e.NewSize.Width >= 860;
+        Grid.SetColumn(RightCol, wide ? 1 : 0);
+        Grid.SetRow(RightCol, wide ? 0 : 1);
+        Columns.ColumnDefinitions[1].Width = wide ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        Columns.ColumnSpacing = wide ? 24 : 0;
     }
 
     // ---------- state <-> UI ----------

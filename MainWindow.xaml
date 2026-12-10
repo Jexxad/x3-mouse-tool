@@ -21,7 +21,7 @@
         </StackPanel>
 
         <ScrollViewer Grid.Row="1">
-            <StackPanel MaxWidth="1000" Padding="36,8,36,28">
+            <StackPanel Padding="36,8,36,28">
                 <TextBlock Text="Mouse" Style="{StaticResource TitleTextBlockStyle}" Margin="0,0,0,16" />
 
                 <!-- Device -->
@@ -44,12 +44,19 @@
 
                 <InfoBar x:Name="Info" Margin="0,8,0,0" />
 
+                <!-- Two columns when the window is wide, one when narrow (see Columns_SizeChanged) -->
+                <Grid x:Name="Columns" ColumnSpacing="24" SizeChanged="Columns_SizeChanged">
+                    <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                <StackPanel x:Name="LeftCol">
                 <TextBlock Text="Buttons" Style="{StaticResource Section}" />
                 <StackPanel x:Name="ButtonsPanel" Spacing="4" />
 
                 <TextBlock Text="DPI" Style="{StaticResource Section}" />
                 <StackPanel x:Name="DpiPanel" Spacing="4" />
 
+                </StackPanel>
+                <StackPanel x:Name="RightCol" Grid.Column="1">
                 <TextBlock Text="Performance" Style="{StaticResource Section}" />
                 <StackPanel Spacing="4">
                     <Grid Style="{StaticResource Card}">
@@ -130,6 +137,8 @@
                     <Button x:Name="FactoryReset" Content="Factory reset…" />
                     <HyperlinkButton x:Name="MouseCpl" Content="Windows mouse settings" />
                 </StackPanel>
+                </StackPanel>
+                </Grid>
             </StackPanel>
         </ScrollViewer>
 
