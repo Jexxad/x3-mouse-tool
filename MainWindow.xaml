@@ -164,6 +164,14 @@
                 </Button>
 
                 <TextBlock Text="Related" Style="{StaticResource Section}" />
+                <Grid Style="{StaticResource Card}" Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Stay in system tray" />
+                        <TextBlock Text="Closing the window keeps the app in the tray. Hover the icon for battery, DPI and profile; right-click to switch them." Style="{StaticResource CardDesc}" />
+                    </StackPanel>
+                    <ToggleSwitch x:Name="StayInTray" Grid.Column="1" MinWidth="0" VerticalAlignment="Center" />
+                </Grid>
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <Button x:Name="FactoryReset" Content="Factory reset…" />
                     <HyperlinkButton x:Name="MouseCpl" Content="Windows mouse settings" />

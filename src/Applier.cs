@@ -50,6 +50,14 @@ sealed class Applier(MouseDevice dev)
         return failed;
     }
 
+    // One section outside Apply (tray DPI switch). Caller saves the store.
+    public bool SendSection(string key, byte[] packet, Store store)
+    {
+        bool ok = Send(packet);
+        if (ok) store.Sent[key] = packet;
+        return ok;
+    }
+
     bool Send(byte[] p)
     {
         if (!dev.Wireless)

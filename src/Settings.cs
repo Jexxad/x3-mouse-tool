@@ -66,6 +66,7 @@ public sealed class Store
     public List<Profile> Profiles { get; set; } = [];
     public int ActiveProfile { get; set; }
     public List<NamedMacro> Macros { get; set; } = [];
+    public bool StayInTray { get; set; }
 
     public Profile Current => Profiles[ActiveProfile];
 

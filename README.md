@@ -13,6 +13,7 @@ Edits stay local until you press **Apply**. Apply sends only the sections that c
 - **Status**: connection type, battery level, sleep state; DPI button presses on the mouse update the UI
 - **Profiles**: saved setups on this PC (new, rename, delete, import/export as JSON). Picking one loads it; Apply sends it. The mouse itself holds one config, same as with the official app.
 - **Macro manager**: a named macro library. Assign a macro to any button; editing a macro updates every button that uses it, in every profile.
+- **System tray** (optional): closing keeps it in the tray; hover for battery, DPI and profile, right-click to switch DPI stage or profile (takes effect immediately)
 - **Factory reset**
 
 ## Download

@@ -14,7 +14,9 @@ public sealed partial class MainWindow : Window
     Settings s;
     MouseDevice? dev;
     Applier? applier;
-    bool loading, resetPending, busy;
+    bool loading, resetPending, busy, quitting;
+    int lastBattery;
+    Tray? tray;
 
     readonly ComboBox[] btnAction = new ComboBox[5];
     readonly Button[] btnEdit = new Button[5];
@@ -93,8 +95,9 @@ public sealed partial class MainWindow : Window
         rescan.Interval = TimeSpan.FromSeconds(2);
         rescan.Tick += (_, _) => { if (dev is null && !busy) Connect(); };
         rescan.Start();
-        Closed += (_, _) => { rescan.Stop(); dev?.Dispose(); store.Save(); };
+        Closed += (_, _) => { rescan.Stop(); tray?.Dispose(); dev?.Dispose(); store.Save(); };
         InitProfilesAndMacros();
+        InitTray();
 
         LoadUi();
         Connect();
@@ -170,6 +173,7 @@ public sealed partial class MainWindow : Window
         if (!busy) PendingText.Text = n == 0 ? "No changes" : $"{n} change{(n == 1 ? "" : "s")} pending";
         Apply.IsEnabled = n > 0 && dev is not null && !busy;
         Revert.IsEnabled = !busy;
+        UpdateTray();
     }
 
     void OnActionPicked(int ui)
@@ -200,6 +204,78 @@ public sealed partial class MainWindow : Window
             if (nm is not null) { b.MacroName = nm.Name; b.Macro = nm.Macro.Clone(); store.Save(); }
         }
         Changed();
+    }
+
+    // ---------- tray ----------
+
+    void InitTray()
+    {
+        tray = new Tray(WinRT.Interop.WindowNative.GetWindowHandle(this), Path.Combine(AppContext.BaseDirectory, "assets", "icon.ico"), TrayMenu, ShowFromTray);
+        StayInTray.IsOn = tray.Visible = store.StayInTray;
+        StayInTray.Toggled += (_, _) => { store.StayInTray = tray.Visible = StayInTray.IsOn; store.Save(); };
+        AppWindow.Closing += (_, e) =>
+        {
+            if (!store.StayInTray || quitting) return;
+            e.Cancel = true;
+            AppWindow.Hide();
+        };
+        UpdateTray();
+    }
+
+    void ShowFromTray() { AppWindow.Show(); Activate(); }
+
+    void UpdateTray()
+    {
+        if (tray is null) return;
+        var m = store.Settings; // what the mouse has, not unsent edits
+        string battery = dev is not null && lastBattery is > 0 and <= 10 ? $"{lastBattery * 10}" : "--";
+        string name = store.Current.Name.Length > 40 ? store.Current.Name[..39] + "…" : store.Current.Name;
+        tray.Tip = $"Battery: {battery}% DPI: {m.Dpi[Math.Clamp(m.ActiveStage, 0, 5)]}\nProfile: {name}";
+    }
+
+    IReadOnlyList<Tray.Item> TrayMenu()
+    {
+        var m = store.Settings;
+        bool canSend = applier is not null && !busy;
+        var items = new List<Tray.Item> { new("DPI", Header: true) };
+        for (int i = 0; i < 6; i++)
+        {
+            int stage = i;
+            items.Add(new($"{m.Dpi[i]}", Checked: m.ActiveStage == i, Enabled: canSend, Click: () => _ = TraySetStage(stage)));
+        }
+        items.Add(new("-"));
+        items.Add(new("Profile", Header: true));
+        for (int i = 0; i < store.Profiles.Count; i++)
+        {
+            int p = i;
+            string n = store.Profiles[i].Name;
+            items.Add(new(n.Length > 40 ? n[..39] + "…" : n, Checked: i == store.ActiveProfile, Enabled: canSend, Click: () => _ = TraySelectProfile(p)));
+        }
+        items.Add(new("-"));
+        items.Add(new("Open X3 Mouse Tool", Click: ShowFromTray));
+        items.Add(new("Quit", Click: () => { quitting = true; Close(); }));
+        return items;
+    }
+
+    // Tray picks take effect at once (no Apply): DPI sends only the stage switch.
+    async Task TraySetStage(int stage)
+    {
+        if (applier is not { } a || busy) return;
+        var m = store.Settings.Clone();
+        m.ActiveStage = stage;
+        var packet = Protocol.Dpi(m);
+        busy = true; Changed();
+        bool ok = await Task.Run(() => a.SendSection("dpi", packet, store));
+        busy = false;
+        if (ok) { store.Settings.ActiveStage = s.ActiveStage = stage; store.Save(); LoadUi(); }
+        else Changed();
+    }
+
+    async Task TraySelectProfile(int i)
+    {
+        if (busy) return;
+        if (i != store.ActiveProfile) SelectProfile(i);
+        await ApplyAsync();
     }
 
     // ---------- profiles ----------
@@ -362,12 +438,14 @@ public sealed partial class MainWindow : Window
 
     void ShowDevice(int battery = 0, bool asleep = false)
     {
+        lastBattery = battery;
         DeviceTitle.Text = dev is null ? "Mouse not found" : "Attack Shark X3";
         DeviceDesc.Text = dev is null ? "Plug in the cable or the 2.4 GHz dongle"
             : (dev.Wireless ? "Connected · 2.4 GHz" : "Connected · wired") + (asleep ? " · asleep, move the mouse to wake it" : "");
         BatteryPanel.Visibility = battery is > 0 and <= 10 ? Visibility.Visible : Visibility.Collapsed;
         BatteryIcon.Glyph = battery >= 10 ? "" : ((char)(0xE850 + battery)).ToString();
         BatteryText.Text = $"{battery * 10}%";
+        UpdateTray();
     }
 
     void OnDeviceEvent(MouseDevice d, int code, int value)
@@ -389,7 +467,7 @@ public sealed partial class MainWindow : Window
 
     async Task ApplyAsync()
     {
-        if (dev is null || applier is null) return;
+        if (dev is null || applier is null || busy) return;
         busy = true; Busy.IsActive = true; Info.IsOpen = false; Changed();
         var snapshot = s.Clone();
         bool doReset = resetPending;
