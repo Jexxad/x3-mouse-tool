@@ -15,7 +15,7 @@ Edits stay local until you press **Apply**. Apply sends only the sections that c
 
 ## Download
 
-Grab `X3Tool.exe` from the latest workflow run (Actions → build → artifact) or from Releases. It needs the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0).
+Grab `X3Tool.exe` from Releases (pushing a `v*` tag builds one). It needs the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0).
 
 Close the official app while using this one, so the two don't write to the mouse at the same time.
 
