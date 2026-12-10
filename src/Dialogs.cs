@@ -1,134 +1,126 @@
+using Microsoft.UI.Input;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Windows.System;
+using Windows.UI.Core;
+
 namespace X3Tool;
 
-static class Theme
-{
-    public static void Apply(Form f)
-    {
-        f.BackColor = Color.FromArgb(24, 24, 24); f.ForeColor = Color.FromArgb(230, 230, 230);
-        f.Font = new Font("Segoe UI", 9.5f);
-        f.FormBorderStyle = FormBorderStyle.FixedDialog; f.MaximizeBox = f.MinimizeBox = false;
-        f.StartPosition = FormStartPosition.CenterParent; f.ShowInTaskbar = false;
-        f.AutoSize = true; f.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-    }
-
-    public static Button Btn(string t, DialogResult r = DialogResult.None) => new()
-    {
-        Text = t, AutoSize = true, DialogResult = r, FlatStyle = FlatStyle.Flat,
-        BackColor = Color.FromArgb(34, 34, 34), FlatAppearance = { BorderColor = Color.FromArgb(70, 70, 70) },
-    };
-}
-
 // Press the key combination; modifiers come from the checkboxes or from what is held.
-sealed class ShortcutDialog : Form
+sealed class ShortcutDialog : ContentDialog
 {
     public byte Modifiers { get; private set; }
     public byte Key { get; private set; }
-    readonly CheckBox[] mods = new[] { "Ctrl", "Shift", "Alt", "Win" }.Select(t => new CheckBox { Text = t, AutoSize = true }).ToArray();
-    readonly TextBox keyBox = new() { ReadOnly = true, Width = 150, BackColor = Color.FromArgb(34, 34, 34), ForeColor = Color.White };
-    readonly Button ok = Theme.Btn("OK", DialogResult.OK);
+    readonly CheckBox[] mods = new[] { "Ctrl", "Shift", "Alt", "Win" }.Select(t => new CheckBox { Content = t, MinWidth = 0 }).ToArray();
 
     public ShortcutDialog(byte modifiers, byte key)
     {
-        Theme.Apply(this);
-        Text = "Assign shortcut";
+        Title = "Assign shortcut";
+        PrimaryButtonText = "Save"; CloseButtonText = "Cancel"; DefaultButton = ContentDialogButton.Primary;
         Modifiers = modifiers; Key = key;
-        for (int i = 0; i < 4; i++) mods[i].Checked = (modifiers & (1 << i)) != 0;
-        keyBox.Text = key == 0 ? "click here, press a key" : Protocol.CodeName(key);
-        keyBox.KeyDown += (_, e) =>
+        for (int i = 0; i < 4; i++) mods[i].IsChecked = (modifiers & (1 << i)) != 0;
+        var keyBox = new TextBox { IsReadOnly = true, PlaceholderText = "Click here, then press a key", Header = "Key" };
+        if (key != 0) keyBox.Text = Protocol.CodeName(key);
+        IsPrimaryButtonEnabled = key != 0;
+        keyBox.PreviewKeyDown += (_, e) =>
         {
-            e.SuppressKeyPress = true;
-            if (e.KeyCode is Keys.ControlKey or Keys.ShiftKey or Keys.Menu or Keys.LWin or Keys.RWin) return;
-            if (Protocol.HidFromKeys(e.KeyCode) is not { } hid) return;
+            e.Handled = true;
+            if (e.Key is VirtualKey.Control or VirtualKey.Shift or VirtualKey.Menu or VirtualKey.LeftWindows or VirtualKey.RightWindows
+                or VirtualKey.LeftControl or VirtualKey.RightControl or VirtualKey.LeftShift or VirtualKey.RightShift
+                or VirtualKey.LeftMenu or VirtualKey.RightMenu) return;
+            if (Protocol.HidFromVk((int)e.Key) is not { } hid) return;
             Key = hid; keyBox.Text = Protocol.CodeName(hid);
-            mods[0].Checked |= e.Control; mods[1].Checked |= e.Shift; mods[2].Checked |= e.Alt;
-            ok.Enabled = true;
+            if (Down(VirtualKey.Control)) mods[0].IsChecked = true;
+            if (Down(VirtualKey.Shift)) mods[1].IsChecked = true;
+            if (Down(VirtualKey.Menu)) mods[2].IsChecked = true;
+            IsPrimaryButtonEnabled = true;
         };
-        ok.Enabled = key != 0;
-        ok.Click += (_, _) => Modifiers = (byte)mods.Select((c, i) => c.Checked ? 1 << i : 0).Sum();
-        var flow = new FlowLayoutPanel { AutoSize = true, Padding = new Padding(10) };
-        flow.Controls.AddRange(mods);
-        flow.Controls.AddRange([keyBox, ok, Theme.Btn("Cancel", DialogResult.Cancel)]);
-        Controls.Add(flow);
-        AcceptButton = null; CancelButton = null;
+        PrimaryButtonClick += (_, _) => Modifiers = (byte)mods.Select((c, i) => c.IsChecked == true ? 1 << i : 0).Sum();
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        foreach (var m in mods) row.Children.Add(m);
+        var root = new StackPanel { Spacing = 12, MinWidth = 360 };
+        root.Children.Add(row); root.Children.Add(keyBox);
+        Content = root;
     }
+
+    static bool Down(VirtualKey k) => InputKeyboardSource.GetKeyStateForCurrentThread(k).HasFlag(CoreVirtualKeyStates.Down);
 }
 
-sealed class MacroDialog : Form
+sealed class MacroDialog : ContentDialog
 {
     public Macro Result { get; }
-    readonly ListView list = new() { View = View.Details, FullRowSelect = true, Width = 360, Height = 260, HideSelection = false,
-        BackColor = Color.FromArgb(34, 34, 34), ForeColor = Color.White };
-    readonly ComboBox mode = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230 };
-    readonly NumericUpDown loops = new() { Minimum = 1, Maximum = 255, Width = 60 };
-    readonly NumericUpDown delay = new() { Minimum = 1, Maximum = 60000, Width = 80 };
-    readonly ComboBox mouseBtn = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
-    readonly Button record = Theme.Btn("● Record keys");
-    bool recording;
+    readonly ListView list = new() { SelectionMode = ListViewSelectionMode.Extended, Height = 260 };
+    readonly NumberBox delay = new() { Minimum = 1, Maximum = 60000, Value = 50, SmallChange = 10, Header = "Delay (ms)",
+        SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, MinWidth = 120 };
+    readonly ToggleButton record = new() { Content = "Record keys" };
+    readonly TextBlock count = new() { VerticalAlignment = VerticalAlignment.Center };
     readonly System.Diagnostics.Stopwatch clock = new();
 
     public MacroDialog(Macro m)
     {
-        Theme.Apply(this);
-        Text = "Macro";
-        KeyPreview = true;
+        Title = "Macro";
+        PrimaryButtonText = "Save"; CloseButtonText = "Cancel"; DefaultButton = ContentDialogButton.Primary;
+        Resources["ContentDialogMaxWidth"] = 640.0;
         Result = new Macro { Mode = m.Mode, Loops = m.Loops, Events = m.Events.Select(e => new MacroEvent { Code = e.Code, Up = e.Up, DelayMs = e.DelayMs }).ToList() };
-        mode.Items.AddRange(["Play the number of times", "Play until any key is pressed", "Play while held"]);
+
+        var mode = new ComboBox { Header = "Playback", MinWidth = 260 };
+        foreach (var t in new[] { "Play the number of times", "Play until any key is pressed", "Play while held" }) mode.Items.Add(t);
         mode.SelectedIndex = Math.Clamp(m.Mode, 0, 2);
-        loops.Value = Math.Clamp(m.Loops, 1, 255);
-        mouseBtn.Items.AddRange(Protocol.MouseCodes.Select(c => c.Name).ToArray());
+        var loops = new NumberBox { Header = "Times", Minimum = 1, Maximum = 255, Value = Math.Clamp(m.Loops, 1, 255),
+            SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, MinWidth = 100 };
+        var mouseBtn = new ComboBox { MinWidth = 160 };
+        foreach (var c in Protocol.MouseCodes) mouseBtn.Items.Add(c.Name);
         mouseBtn.SelectedIndex = 0;
-        list.Columns.Add("Key", 150); list.Columns.Add("Action", 80); list.Columns.Add("Delay after (ms)", 110);
 
-        var addMouse = Theme.Btn("Add click");
-        var setDelay = Theme.Btn("Set delay");
-        var del = Theme.Btn("Delete");
-        var clear = Theme.Btn("Clear");
-        var ok = Theme.Btn("OK", DialogResult.OK);
-        ok.Click += (_, _) => { Result.Mode = mode.SelectedIndex; Result.Loops = (int)loops.Value; };
+        var addMouse = new Button { Content = "Add click" };
+        var setDelay = new Button { Content = "Set delay", VerticalAlignment = VerticalAlignment.Bottom };
+        var del = new Button { Content = "Delete", VerticalAlignment = VerticalAlignment.Bottom };
+        var clear = new Button { Content = "Clear", VerticalAlignment = VerticalAlignment.Bottom };
 
-        record.Click += (_, _) => { recording = !recording; record.Text = recording ? "■ Stop" : "● Record keys"; clock.Restart(); list.Focus(); };
+        PrimaryButtonClick += (_, _) => { Result.Mode = mode.SelectedIndex; Result.Loops = double.IsNaN(loops.Value) ? 1 : (int)loops.Value; };
+        record.Checked += (_, _) => { record.Content = "Stop"; clock.Restart(); };
+        record.Unchecked += (_, _) => record.Content = "Record keys";
         addMouse.Click += (_, _) =>
         {
             byte code = Protocol.MouseCodes[mouseBtn.SelectedIndex].Code;
-            Add(new MacroEvent { Code = code, DelayMs = (int)delay.Value });
-            Add(new MacroEvent { Code = code, Up = true, DelayMs = (int)delay.Value });
+            Add(new MacroEvent { Code = code, DelayMs = Delay() });
+            Add(new MacroEvent { Code = code, Up = true, DelayMs = Delay() });
         };
-        setDelay.Click += (_, _) => { foreach (int i in list.SelectedIndices) Result.Events[i].DelayMs = (int)delay.Value; Refill(); };
-        del.Click += (_, _) => { foreach (int i in list.SelectedIndices.Cast<int>().OrderDescending()) Result.Events.RemoveAt(i); Refill(); };
+        setDelay.Click += (_, _) => { foreach (var i in Selected()) Result.Events[i].DelayMs = Delay(); Refill(); };
+        del.Click += (_, _) => { foreach (var i in Selected().OrderDescending()) Result.Events.RemoveAt(i); Refill(); };
         clear.Click += (_, _) => { Result.Events.Clear(); Refill(); };
-        KeyDown += (_, e) => RecordKey(e, up: false);
-        KeyUp += (_, e) => RecordKey(e, up: true);
+        // Tunnelling handlers run before the dialog's own Esc/Enter/Tab handling, so every key is recordable.
+        PreviewKeyDown += (_, e) => RecordKey(e, up: false);
+        PreviewKeyUp += (_, e) => RecordKey(e, up: true);
 
-        var side = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown };
-        side.Controls.AddRange([record, new Label { Text = "Mouse button", AutoSize = true }, mouseBtn, addMouse,
-            new Label { Text = "Delay (ms)", AutoSize = true }, delay, setDelay, del, clear]);
-        var top = new FlowLayoutPanel { AutoSize = true };
-        top.Controls.AddRange([mode, new Label { Text = "Times", AutoSize = true, Margin = new Padding(8, 7, 3, 3) }, loops]);
-        var bottom = new FlowLayoutPanel { AutoSize = true };
-        bottom.Controls.AddRange([ok, Theme.Btn("Cancel", DialogResult.Cancel),
-            new Label { Text = $"max {Protocol.MaxMacroEvents} events", AutoSize = true, Margin = new Padding(8, 7, 3, 3) }]);
-        var grid = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Padding = new Padding(10) };
-        grid.Controls.Add(top); grid.SetColumnSpan(top, 2);
-        grid.Controls.Add(list); grid.Controls.Add(side);
-        grid.Controls.Add(bottom); grid.SetColumnSpan(bottom, 2);
-        Controls.Add(grid);
+        var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        top.Children.Add(mode); top.Children.Add(loops);
+        var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        tools.Children.Add(record); tools.Children.Add(mouseBtn); tools.Children.Add(addMouse);
+        var edit = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        edit.Children.Add(delay); edit.Children.Add(setDelay); edit.Children.Add(del); edit.Children.Add(clear);
+        var root = new StackPanel { Spacing = 12, MinWidth = 520 };
+        root.Children.Add(top); root.Children.Add(tools); root.Children.Add(list); root.Children.Add(edit); root.Children.Add(count);
+        Content = root;
         Refill();
     }
 
-    void RecordKey(KeyEventArgs e, bool up)
+    int Delay() => double.IsNaN(delay.Value) ? 50 : (int)delay.Value;
+    IEnumerable<int> Selected() => list.SelectedRanges.SelectMany(r => Enumerable.Range(r.FirstIndex, (int)r.Length)).ToList();
+
+    void RecordKey(KeyRoutedEventArgs e, bool up)
     {
-        if (!recording) return;
-        e.Handled = e.SuppressKeyPress = true;
-        if (Protocol.HidFromKeys(e.KeyCode) is not { } hid) return;
+        if (record.IsChecked != true) return;
+        e.Handled = true;
+        if (Protocol.HidFromVk((int)e.Key) is not { } hid) return;
         var last = Result.Events.LastOrDefault();
         if (!up && last is { Up: false } && last.Code == hid) return; // ignore key auto-repeat
         if (last is not null) last.DelayMs = Math.Max(1, (int)clock.ElapsedMilliseconds);
         clock.Restart();
-        Add(new MacroEvent { Code = hid, Up = up, DelayMs = (int)delay.Value });
+        Add(new MacroEvent { Code = hid, Up = up, DelayMs = Delay() });
     }
-
-    protected override bool ProcessCmdKey(ref Message msg, Keys keyData) =>
-        !recording && base.ProcessCmdKey(ref msg, keyData); // while recording, Tab/Enter/arrows are macro keys
 
     void Add(MacroEvent e)
     {
@@ -139,10 +131,21 @@ sealed class MacroDialog : Form
 
     void Refill()
     {
-        list.BeginUpdate();
         list.Items.Clear();
         foreach (var e in Result.Events)
-            list.Items.Add(new ListViewItem([Protocol.CodeName(e.Code), e.Up ? "release" : "press", e.DelayMs.ToString()]));
-        list.EndUpdate();
+        {
+            var g = new Grid { ColumnSpacing = 12 };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(90) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(90) });
+            var action = new TextBlock { Text = e.Up ? "release" : "press" };
+            var ms = new TextBlock { Text = $"{e.DelayMs} ms", HorizontalAlignment = HorizontalAlignment.Right };
+            Grid.SetColumn(action, 1); Grid.SetColumn(ms, 2);
+            g.Children.Add(new TextBlock { Text = Protocol.CodeName(e.Code) }); g.Children.Add(action); g.Children.Add(ms);
+            list.Items.Add(g);
+        }
+        if (list.Items.Count > 0) list.ScrollIntoView(list.Items[^1]);
+        count.Text = $"{Result.Events.Count} of {Protocol.MaxMacroEvents} events";
+        count.Style = (Style)Application.Current.Resources["CardDesc"];
     }
 }

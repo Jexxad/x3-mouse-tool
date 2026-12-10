@@ -203,9 +203,9 @@ static class Protocol
         (0xA2,0xE0),(0xA0,0xE1),(0xA4,0xE2),(0x5B,0xE3),(0xA3,0xE4),(0xA1,0xE5),(0xA5,0xE6),(0x5C,0xE7),
     ];
 
-    public static byte? HidFromKeys(Keys k)
+    public static byte? HidFromVk(int vk)
     {
-        int vk = k switch { Keys.ControlKey => 0xA2, Keys.ShiftKey => 0xA0, Keys.Menu => 0xA4, _ => (int)k };
+        vk = vk switch { 0x11 => 0xA2, 0x10 => 0xA0, 0x12 => 0xA4, _ => vk }; // generic Ctrl/Shift/Alt -> left
         foreach (var (v, h) in VkHid) if (v == vk) return h;
         return null;
     }
@@ -216,7 +216,7 @@ static class Protocol
     public static string CodeName(byte code)
     {
         foreach (var (n, c) in MouseCodes) if (c == code) return n;
-        foreach (var (v, h) in VkHid) if (h == code) return ((Keys)v).ToString();
+        foreach (var (v, h) in VkHid) if (h == code) return ((Windows.System.VirtualKey)v).ToString();
         return $"0x{code:X2}";
     }
 

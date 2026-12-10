@@ -26,9 +26,12 @@ jobs:
           $p = Start-Process out\X3Tool.exe -ArgumentList --selftest -Wait -PassThru -NoNewWindow -RedirectStandardOutput selftest.txt
           Get-Content selftest.txt
           if ($p.ExitCode -ne 0) { exit 1 }
-      # shortcut: no workflow artifact (account artifact quota was full); exes ship as releases on v* tags
+      # shortcut: no workflow artifact (account artifact quota was full); builds ship as releases on v* tags
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create ${{ github.ref_name }} out/X3Tool.exe --generate-notes
+        shell: pwsh
+        run: |
+          Compress-Archive -Path out\* -DestinationPath X3Tool-win-x64.zip
+          gh release create ${{ github.ref_name }} X3Tool-win-x64.zip --generate-notes

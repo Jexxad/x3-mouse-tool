@@ -1,6 +1,6 @@
 # X3 Mouse Tool
 
-A small, fast replacement for the Attack Shark X3 configuration app. Native Windows (WinForms, .NET 10), one exe, no driver DLLs.
+A small, fast replacement for the Attack Shark X3 configuration app. Native Windows 11 look (WinUI 3 / Fluent: Mica, Settings-style cards, follows light/dark theme), .NET 10, no driver DLLs.
 
 Edits stay local until you press **Apply**. Apply sends only the sections that changed since the mouse last accepted them.
 
@@ -15,7 +15,7 @@ Edits stay local until you press **Apply**. Apply sends only the sections that c
 
 ## Download
 
-Grab `X3Tool.exe` from Releases (pushing a `v*` tag builds one). It needs the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0).
+Grab `X3Tool-win-x64.zip` from Releases (pushing a `v*` tag builds one), unzip anywhere and run `X3Tool.exe`. It needs the [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) (the plain one; the Desktop Runtime also covers it); the Windows App SDK is bundled, so nothing else to install.
 
 Close the official app while using this one, so the two don't write to the mouse at the same time.
 

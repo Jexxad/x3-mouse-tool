@@ -25,8 +25,13 @@ static class Program
             Thread.Sleep(10000);
             return 0;
         }
-        ApplicationConfiguration.Initialize();
-        Application.Run(new MainForm());
+        WinRT.ComWrappersSupport.InitializeComWrappers();
+        Microsoft.UI.Xaml.Application.Start(_ =>
+        {
+            var q = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+            SynchronizationContext.SetSynchronizationContext(new Microsoft.UI.Dispatching.DispatcherQueueSynchronizationContext(q));
+            new App();
+        });
         return 0;
     }
 
