@@ -16,7 +16,7 @@
 
         <!-- Title bar -->
         <StackPanel x:Name="AppTitleBar" Orientation="Horizontal" Spacing="12" Padding="16,0,0,0" VerticalAlignment="Center">
-            <FontIcon Glyph="&#xE962;" FontSize="16" />
+            <Image Source="ms-appx:///assets/icon.png" Width="16" Height="16" />
             <TextBlock Text="X3 Mouse Tool" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" />
         </StackPanel>
 
