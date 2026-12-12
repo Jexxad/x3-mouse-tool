@@ -28,6 +28,7 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        VersionText.Text = "v" + typeof(App).Assembly.GetName().Version!.ToString(3);
         s = store.Current.Settings; // edits go straight into the selected profile
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);

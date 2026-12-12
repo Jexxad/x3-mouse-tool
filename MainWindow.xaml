@@ -194,6 +194,8 @@
                 <ProgressRing x:Name="Busy" Width="16" Height="16" IsActive="False" />
                 <TextBlock x:Name="PendingText" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </StackPanel>
+            <TextBlock x:Name="VersionText" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"
+                       Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
             <Button x:Name="Revert" Grid.Column="1" Content="Revert" MinWidth="96" />
             <Button x:Name="Apply" Grid.Column="2" Content="Apply" MinWidth="96" Style="{StaticResource AccentButtonStyle}" />
         </Grid>

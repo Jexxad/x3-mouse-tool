@@ -55,9 +55,10 @@ sealed class MacroDialog : ContentDialog
     readonly ListView list = new() { SelectionMode = ListViewSelectionMode.Extended, Height = 260 };
     readonly NumberBox delay = new() { Minimum = 1, Maximum = 60000, Value = 50, SmallChange = 10, Header = "Delay (ms)",
         SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, MinWidth = 120 };
-    readonly ToggleButton record = new() { Content = "Record keys" };
+    readonly ToggleButton record = new() { Content = "Record" };
     readonly TextBlock count = new() { VerticalAlignment = VerticalAlignment.Center };
     readonly System.Diagnostics.Stopwatch clock = new();
+    InputHook? hook;
 
     public MacroDialog(Macro m, string? name = null)
     {
@@ -83,8 +84,12 @@ sealed class MacroDialog : ContentDialog
 
         PrimaryButtonClick += (_, _) => MacroName = string.IsNullOrWhiteSpace(nameBox.Text) ? name : nameBox.Text.Trim();
         PrimaryButtonClick += (_, _) => { Result.Mode = mode.SelectedIndex; Result.Loops = double.IsNaN(loops.Value) ? 1 : (int)loops.Value; };
-        record.Checked += (_, _) => { record.Content = "Stop"; clock.Restart(); };
-        record.Unchecked += (_, _) => record.Content = "Record keys";
+        record.Checked += (_, _) => { record.Content = "Stop"; clock.Restart(); var dq = DispatcherQueue;
+            var stop = record.TransformToVisual(null).TransformBounds(new Windows.Foundation.Rect(0, 0, record.ActualWidth, record.ActualHeight));
+            hook = new InputHook((c, up) => dq.TryEnqueue(() => Record(c, up)), stop, XamlRoot.RasterizationScale); }; // hook runs on its own thread
+        record.Unchecked += (_, _) => { record.Content = "Record"; hook?.Dispose(); hook = null; };
+        Closed += (_, _) => { hook?.Dispose(); hook = null; };
+        ToolTipService.SetToolTip(record, "Records keys and mouse buttons anywhere, including this window. Clicks on Stop are left out.");
         addMouse.Click += (_, _) =>
         {
             byte code = Protocol.MouseCodes[mouseBtn.SelectedIndex].Code;
@@ -94,9 +99,9 @@ sealed class MacroDialog : ContentDialog
         setDelay.Click += (_, _) => { foreach (var i in Selected()) Result.Events[i].DelayMs = Delay(); Refill(); };
         del.Click += (_, _) => { foreach (var i in Selected().OrderDescending()) Result.Events.RemoveAt(i); Refill(); };
         clear.Click += (_, _) => { Result.Events.Clear(); Refill(); };
-        // Tunnelling handlers run before the dialog's own Esc/Enter/Tab handling, so every key is recordable.
-        PreviewKeyDown += (_, e) => RecordKey(e, up: false);
-        PreviewKeyUp += (_, e) => RecordKey(e, up: true);
+        // The hook records keys; swallowing them here stops Esc/Enter/Tab from acting on the dialog meanwhile.
+        PreviewKeyDown += (_, e) => e.Handled |= record.IsChecked == true;
+        PreviewKeyUp += (_, e) => e.Handled |= record.IsChecked == true;
 
         var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         top.Children.Add(mode); top.Children.Add(loops);
@@ -114,11 +119,8 @@ sealed class MacroDialog : ContentDialog
     int Delay() => double.IsNaN(delay.Value) ? 50 : (int)delay.Value;
     IEnumerable<int> Selected() => list.SelectedRanges.SelectMany(r => Enumerable.Range(r.FirstIndex, (int)r.Length)).ToList();
 
-    void RecordKey(KeyRoutedEventArgs e, bool up)
+    void Record(byte hid, bool up)
     {
-        if (record.IsChecked != true) return;
-        e.Handled = true;
-        if (Protocol.HidFromVk((int)e.Key) is not { } hid) return;
         var last = Result.Events.LastOrDefault();
         if (!up && last is { Up: false } && last.Code == hid) return; // ignore key auto-repeat
         if (last is not null) last.DelayMs = Math.Max(1, (int)clock.ElapsedMilliseconds);

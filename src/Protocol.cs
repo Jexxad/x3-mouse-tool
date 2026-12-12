@@ -211,7 +211,7 @@ static class Protocol
     }
 
     public static readonly (string Name, byte Code)[] MouseCodes =
-        [("Mouse Left", 0xF1), ("Mouse Right", 0xF2), ("Mouse Middle", 0xF3), ("Mouse Forward", 0xF4), ("Mouse Back", 0xF5)];
+        [("Mouse Left", 0xF1), ("Mouse Right", 0xF2), ("Mouse Middle", 0xF3), ("Mouse Back", 0xF4), ("Mouse Forward", 0xF5)]; // X3.exe FUN_00402a50: F4 Backward, F5 Forward
 
     public static string CodeName(byte code)
     {

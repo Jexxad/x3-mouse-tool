@@ -11,6 +11,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>X3Tool</AssemblyName>
+    <Version>0.4.1</Version>
     <RootNamespace>X3Tool</RootNamespace>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <Platforms>x64</Platforms>
