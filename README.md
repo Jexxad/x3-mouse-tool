@@ -64,3 +64,7 @@ Feature reports are `[id][length][0x01] … [16-bit big-endian sum of bytes 3…
 Macro events are 2 bytes: `delay/10` OR'd with `0x81` for press or `0x01` for release, then a HID key code, or `0xF1`–`0xF5` for left, right, middle, back and forward mouse buttons.
 
 Input events (`code`, `value`): `0x1000` DPI stage, `0x4010` status (low byte 0 = asleep, high byte = battery/10), `0x5010` write ack.
+
+## License
+
+[MIT](LICENSE). Not affiliated with or endorsed by Attack Shark. "Attack Shark" is a trademark of its owner and is used here only to name the mouse this tool works with. Use at your own risk: writing settings to the mouse is done without any warranty.
